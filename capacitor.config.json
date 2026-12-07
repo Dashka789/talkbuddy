@@ -1,0 +1,6 @@
+{
+  "appId": "mn.talkbuddy.app",
+  "appName": "Talk Buddy",
+  "webDir": "www",
+  "plugins": { "CapacitorHttp": { "enabled": true } }
+}
