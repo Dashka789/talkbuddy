@@ -83,9 +83,12 @@ label{display:block;font-weight:700;font-size:15px;margin:18px 0 8px}
   <div class="scroll">
     <h2>Talk Buddy-д тавтай морил</h2>
     <p class="lead">Эхлээд хэдэн зүйл тохируулъя. Дараа нь богино яриагаар таны түвшинг тогтоож, танд зориулсан төлөвлөгөө гаргана.</p>
-    <label for="key">1. Gemini API түлхүүр</label>
+    <label for="gkey">1. Groq API түлхүүр (үндсэн, хурдан)</label>
+    <div class="keyrow"><input class="field" id="gkey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="gsk_…"><button class="ib" id="geye" type="button">Харах</button></div>
+    <ol class="steps"><li>console.groq.com руу ороод Google-ээр нэвтэр</li><li>API Keys → "Create API Key" дар</li><li>gsk_… түлхүүрийг хуулж энд тавь</li></ol>
+    <label for="key">Gemini API түлхүүр (нөөц, заавал биш)</label>
     <div class="keyrow"><input class="field" id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza…"><button class="ib" id="eye" type="button">Харах</button></div>
-    <ol class="steps"><li>aistudio.google.com/apikey руу ороод Google-ээр нэвтэр</li><li>"Create API key" дар</li><li>Түлхүүрийг хуулж энд тавь</li></ol>
+    <p class="steps" style="padding:0">Groq хязгаарт хүрэх эсвэл ажиллахгүй үед Gemini руу автоматаар шилжинэ. aistudio.google.com/apikey</p>
     <label>2. Таны англи хэлний одоогийн түвшин (өөрийн бодлоор)</label>
     <div class="lv" id="selfLv"></div>
     <p class="desc" id="selfDesc"></p>
@@ -132,14 +135,15 @@ label{display:block;font-weight:700;font-size:15px;margin:18px 0 8px}
 <div class="sheet" id="sSheet" role="dialog" aria-modal="true">
   <div class="panel">
     <div class="row"><h2>Тохиргоо</h2><button class="ib" data-close>Хаах</button></div>
-    <label for="key2">Gemini API түлхүүр</label>
+    <label for="gkey2">Groq API түлхүүр (үндсэн)</label>
+    <div class="keyrow"><input class="field" id="gkey2" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="gsk_…"><button class="ib" id="geye2" type="button">Харах</button></div>
+    <label for="key2">Gemini API түлхүүр (нөөц)</label>
     <div class="keyrow"><input class="field" id="key2" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="ib" id="eye2" type="button">Харах</button></div>
     <label for="rate">Buddy-гийн ярих хурд</label>
     <select id="rate"><option value="0.75">Удаан</option><option value="0.95">Хэвийн</option><option value="1.15">Хурдан</option></select>
     <label for="speakFix">Алдааг чангаар хэлж засах</label>
     <select id="speakFix"><option value="1">Тийм</option><option value="0">Үгүй (зөвхөн дэлгэц дээр)</option></select>
-    <label for="model">AI загвар (өөрчлөх шаардлагагүй)</label>
-    <input class="field" id="model" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="note" style="text-align:left;margin-top:14px">Сүүлд хариулсан AI: <b id="lastAi">—</b></p>
     <button class="primary" id="saveSet">Хадгалах</button>
     <button class="ghost" id="redo">Түвшин, төлөвлөгөөг дахин гаргах</button>
   </div>
@@ -161,7 +165,7 @@ const LV=['A1','A2','B1','B2','C1','C2'];
 const LVN=['Анхан','Суурь','Дунд','Дундаас дээш','Ахисан','Чөлөөтэй'];
 const LVD=['Маш энгийн үг, хэллэг ойлгоно. Өөрийгөө товч танилцуулна.','Өдөр тутмын энгийн сэдвээр богино өгүүлбэрээр ярина.','Танил сэдвээр ярилцаж, туршлагаа тайлбарлаж чадна.','Ихэнх сэдвээр чөлөөтэй ярилцаж, санаагаа үндэслэлтэй хэлнэ.','Нарийн, урт ярианд оролцож, уян хатан илэрхийлнэ.','Төрөлх хэлтэй хүнтэй адил чөлөөтэй, нарийн ярина.'];
 const PLACEMENT_Q=5,GOAL=20;
-const DEF={key:'',model:'gemini-flash-latest',rate:'0.95',speakFix:'1'};
+const DEF={key:'',groq:'',rate:'0.95',speakFix:'1'};
 let cfg=Object.assign({},DEF,store.get('tb2_cfg',{}));
 let prof=store.get('tb2_prof',null);
 let S=store.get('tb2_state',{mode:'chat',msgs:[],topic:''});
@@ -174,40 +178,83 @@ function save(){store.set('tb2_cfg',cfg);store.set('tb2_prof',prof);store.set('t
 function show(v){['vOnb','vTalk','vPlan'].forEach(x=>$(x).hidden=x!==v)}
 
 /* ---------- AI ---------- */
-async function gemini(prompt){
-  const models=[...new Set([cfg.model||DEF.model,'gemini-flash-latest','gemini-2.5-flash','gemini-flash-lite-latest','gemini-2.5-flash-lite','gemini-2.0-flash'])];
-  const soft=st=>st===404||st===429||st===500||st===502||st===503||st===504||st==='timeout'||st==='parse';
-  let lastErr;
-  for(let round=0;round<3;round++){
-    if(round)await new Promise(r=>setTimeout(r,2000*round));
-    for(const m of models){
-      const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),30000);
-      try{
-        const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(cfg.key)}`,{
-          method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:0.8}})});
-        const j=await r.json().catch(()=>({}));
-        if(!r.ok){const e=new Error((j.error&&j.error.message)||('HTTP '+r.status));e.status=r.status;throw e}
-        const parts=(((j.candidates||[])[0]||{}).content||{}).parts||[];
-        const s=parts.map(p=>p.text||'').join('').replace(/^\s*```(json)?/,'').replace(/```\s*$/,'').trim();
-        let out;try{out=JSON.parse(s)}catch(e){const er=new Error('bad json');er.status='parse';throw er}
-        if(m!==cfg.model){cfg.model=m;save()}
-        return out;
-      }catch(e){
-        lastErr=e.name==='AbortError'?Object.assign(new Error('timeout'),{status:'timeout'}):(e.status?e:Object.assign(e,{status:'net'}));
-        if(!soft(lastErr.status))throw lastErr;
-      }finally{clearTimeout(to)}
+const HTTP=plug('CapacitorHttp');
+const GROQ_MODELS=['openai/gpt-oss-120b','qwen/qwen3.8-27b','openai/gpt-oss-20b'];
+const GEM_MODELS=['gemini-flash-latest','gemini-flash-lite-latest','gemini-2.5-flash','gemini-2.5-flash-lite'];
+async function post(url,headers,body,ms){
+  const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),ms);
+  try{
+    const r=await fetch(url,{method:'POST',signal:ctl.signal,headers:Object.assign({'Content-Type':'application/json'},headers),body:JSON.stringify(body)});
+    return {status:r.status,data:await r.json().catch(()=>({}))};
+  }catch(e){
+    if(e.name==='AbortError')throw Object.assign(new Error('timeout'),{status:'timeout'});
+    if(!HTTP)throw Object.assign(new Error(e.message||'network'),{status:'net'});
+    try{
+      const r=await HTTP.request({url,method:'POST',headers:Object.assign({'Content-Type':'application/json'},headers),data:body,connectTimeout:ms,readTimeout:ms});
+      let d=r.data;if(typeof d==='string'){try{d=JSON.parse(d)}catch(x){d={}}}
+      return {status:r.status,data:d||{}};
+    }catch(e2){throw Object.assign(new Error(e2.message||'network'),{status:'net'})}
+  }finally{clearTimeout(to)}
+}
+function parseJSON(t){
+  t=String(t||'').replace(/<think>[\s\S]*?<\/think>/g,'').replace(/^\s*```(json)?/,'').replace(/```\s*$/,'').trim();
+  try{return JSON.parse(t)}catch(e){}
+  const i=t.indexOf('{'),j=t.lastIndexOf('}');
+  if(i>=0&&j>i){try{return JSON.parse(t.slice(i,j+1))}catch(e){}}
+  throw Object.assign(new Error('bad json'),{status:'parse'});
+}
+const httpErr=(d,st)=>Object.assign(new Error((d&&d.error&&(d.error.message||d.error))||('HTTP '+st)),{status:st});
+async function groqCall(m,prompt,lean){
+  const body={model:m,messages:[{role:'system',content:'You reply with one valid JSON object only.'},{role:'user',content:prompt}],temperature:0.7,max_completion_tokens:1200};
+  if(!lean){body.response_format={type:'json_object'};if(m.startsWith('openai/gpt-oss'))body.reasoning_effort='low';else body.reasoning_format='hidden'}
+  const {status,data}=await post('https://api.groq.com/openai/v1/chat/completions',{Authorization:'Bearer '+cfg.groq},body,20000);
+  if(status!==200)throw httpErr(data,status);
+  return parseJSON((((data.choices||[])[0]||{}).message||{}).content);
+}
+async function gemCall(m,prompt,lean){
+  const gc={responseMimeType:'application/json',temperature:0.8};
+  if(!lean)gc.thinkingConfig={thinkingBudget:0};
+  const {status,data}=await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(cfg.key)}`,{},{contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:gc},30000);
+  if(status!==200)throw httpErr(data,status);
+  const parts=(((data.candidates||[])[0]||{}).content||{}).parts||[];
+  return parseJSON(parts.filter(p=>!p.thought).map(p=>p.text||'').join(''));
+}
+let lastAi='—';const cool={};
+async function ai(prompt){
+  const prov=[];
+  if(cfg.groq)prov.push(['Groq',groqCall,GROQ_MODELS]);
+  if(cfg.key)prov.push(['Gemini',gemCall,GEM_MODELS]);
+  if(!prov.length)throw Object.assign(new Error('no key'),{status:'nokey'});
+  let lastErr,keyErr;
+  for(let round=0;round<2;round++){
+    if(round)await new Promise(r=>setTimeout(r,2500));
+    for(const [name,call,models] of prov){
+      for(const m of models){
+        if(round===0&&cool[m]>Date.now())continue;
+        for(const lean of [false,true]){
+          try{const out=await call(m,prompt,lean);lastAi=name+' · '+m;return out}
+          catch(e){
+            lastErr=e;
+            if(e.status===429)cool[m]=Date.now()+60000;
+            if(e.status===400&&!lean)continue;            // unsupported option → retry plain
+            if(e.status===401||e.status===403){keyErr=Object.assign(e,{prov:name});break}
+            break;                                        // next model
+          }
+        }
+        if(keyErr&&keyErr.prov===name)break;              // bad key → skip provider
+      }
     }
+    if(keyErr&&prov.length===1)break;
   }
-  throw lastErr;
+  throw keyErr&&(!lastErr||lastErr===keyErr||prov.length===1)?keyErr:(lastErr||keyErr);
 }
 function errText(e){
-  if(e.status==='timeout'||e.status>=500||e.status==='parse')return 'Gemini одоогоор ачаалал ихтэй байна (бүх загварыг 3 удаа оролдлоо). Хэсэг хүлээгээд микрофон дээр дахин дарна уу.';
+  if(e.status==='nokey')return 'API түлхүүр алга. ⚙ Тохиргоонд Groq түлхүүрээ оруулна уу.';
+  if(e.status===401||e.status===403)return (e.prov||'AI')+' түлхүүр буруу эсвэл идэвхгүй байна. ⚙ Тохиргоонд шалгана уу.';
+  if(e.status===429)return 'Үнэгүй хязгаарт хүрлээ. Хэсэг хүлээгээд дахин дарна уу. (Gemini түлхүүр нэмбэл нөөцөөр ажиллана.)';
   if(e.status==='net')return 'Интернэт холболт алга байна. Шалгаад микрофон дээр дахин дарна уу.';
-  if(e.status===429)return 'Үнэгүй хязгаарт хүрлээ (минут эсвэл өдрийн). Хэсэг хүлээгээд дахин дарна уу.';
-  if(e.status===400||e.status===403)return 'API түлхүүр буруу эсвэл идэвхгүй байна. ⚙ Тохиргоонд шалгана уу.';
-  if(e.status===404)return 'AI загвар олдсонгүй.';
-  return 'Алдаа: '+(e.message||e)+'. Интернэтээ шалгаад дахин дарна уу.';
+  if(e.status==='timeout'||e.status>=500||e.status==='parse')return 'AI одоогоор ачаалал ихтэй байна. Хэсэг хүлээгээд микрофон дээр дахин дарна уу.';
+  return 'Алдаа: '+(e.message||e)+'. Дахин дарна уу.';
 }
 
 /* ---------- Onboarding ---------- */
@@ -222,11 +269,11 @@ $('selfLv').onclick=e=>{const b=e.target.closest('[data-i]');if(b){draft.self=+b
 $('tgtLv').onclick=e=>{const b=e.target.closest('[data-i]');if(b&&!b.disabled){draft.target=+b.dataset.i;drawOnb()}};
 $('months').onclick=e=>{const b=e.target.closest('[data-m]');if(b){draft.months=+b.dataset.m;drawOnb()}};
 function eye(btn,inp){$(btn).onclick=()=>{const t=$(inp).type==='password';$(inp).type=t?'text':'password';$(btn).textContent=t?'Нуух':'Харах'}}
-eye('eye','key');eye('eye2','key2');
+eye('eye','key');eye('eye2','key2');eye('geye','gkey');eye('geye2','gkey2');
 $('onbGo').onclick=()=>{
-  const k=$('key').value.trim();
-  if(!k){$('onbErr').textContent='API түлхүүрээ оруулна уу.';return}
-  cfg.key=k;
+  const g=$('gkey').value.trim(),k=$('key').value.trim();
+  if(!g&&!k){$('onbErr').textContent='Groq API түлхүүрээ оруулна уу.';return}
+  cfg.groq=g;cfg.key=k;
   prof={self:draft.self,target:draft.target,months:draft.months,level:null};
   S={mode:'placement',msgs:[],topic:''};save();
   startTalk();
@@ -298,10 +345,10 @@ async function buddyTurn(isStart){
   let lines=[];
   try{
     if(S.mode==='placement'){
-      const r=await gemini(placementPrompt());
+      const r=await ai(placementPrompt());
       S.msgs.push({role:'ai',text:String(r.reply||''),mn:String(r.reply_mn||'')});lines=[r.reply];
     }else{
-      const r=await gemini(chatPrompt(isStart));
+      const r=await ai(chatPrompt(isStart));
       if(!isStart&&r.correction){
         const me=[...S.msgs].reverse().find(x=>x.role==='me');
         me.corr={ok:!!r.correction.ok,corrected:String(r.correction.corrected||''),notes:Array.isArray(r.correction.notes)?r.correction.notes.map(String):[]};
@@ -321,14 +368,14 @@ async function finishPlacement(){
   busy=true;setMic('wait','Түвшинг тооцоолж байна…');note('Таны түвшинг тооцоолж, төлөвлөгөө гаргаж байна…');
   try{
     if(prof.testLevel==null){
-      const a=await gemini(assessPrompt());
+      const a=await ai(assessPrompt());
       let t=LV.indexOf(String(a.level||'').toUpperCase());if(t<0)t=prof.self;
       const avg=(prof.self+t)/2;
       prof.testLevel=t;prof.level=Number.isInteger(avg)?avg:(t>prof.self?Math.ceil(avg):Math.floor(avg));
       if(prof.target<=prof.level)prof.target=Math.min(5,prof.level+1);
       prof.assess=a;save();
     }
-    const p=await gemini(planPrompt());
+    const p=await ai(planPrompt());
     if(!p||!Array.isArray(p.months)||!p.months.length)throw new Error('төлөвлөгөө буруу ирлээ');
     prof.plan=p;prof.planStart=Date.now();busy=false;save();
     showPlan(true);
@@ -457,14 +504,14 @@ function openM(){
 $('mlist').onclick=e=>{const c=e.target.closest('[data-sayc]');if(c){stopSpeaking();speak([mistakes[+c.dataset.sayc].c])}};
 $('mistBtn').onclick=openM;
 $('clearM').onclick=()=>{mistakes=[];save();openM();header()};
-$('setBtn').onclick=()=>{$('key2').value=cfg.key;$('key2').type='password';$('eye2').textContent='Харах';$('rate').value=cfg.rate;$('speakFix').value=cfg.speakFix;$('model').value=cfg.model;$('sSheet').classList.add('open')};
-$('saveSet').onclick=()=>{cfg.key=$('key2').value.trim();cfg.rate=$('rate').value;cfg.speakFix=$('speakFix').value;cfg.model=$('model').value.trim()||DEF.model;save();$('sSheet').classList.remove('open')};
-$('redo').onclick=()=>{if(busy)return;$('sSheet').classList.remove('open');stopSpeaking();if(prof&&prof.level!=null){draft={self:prof.level,target:Math.max(prof.target,prof.level+1),months:prof.months}}$('key').value=cfg.key;drawOnb();show('vOnb')};
+$('setBtn').onclick=()=>{$('key2').value=cfg.key;$('gkey2').value=cfg.groq;['key2','gkey2'].forEach(x=>$(x).type='password');$('eye2').textContent=$('geye2').textContent='Харах';$('rate').value=cfg.rate;$('speakFix').value=cfg.speakFix;$('lastAi').textContent=lastAi;$('sSheet').classList.add('open')};
+$('saveSet').onclick=()=>{cfg.key=$('key2').value.trim();cfg.groq=$('gkey2').value.trim();cfg.rate=$('rate').value;cfg.speakFix=$('speakFix').value;save();$('sSheet').classList.remove('open');if(retryPending)setMic('idle','Дахин оролдох бол микрофон дээр дарна уу')};
+$('redo').onclick=()=>{if(busy)return;$('sSheet').classList.remove('open');stopSpeaking();if(prof&&prof.level!=null){draft={self:prof.level,target:Math.max(prof.target,prof.level+1),months:prof.months}}$('key').value=cfg.key;$('gkey').value=cfg.groq;drawOnb();show('vOnb')};
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('.sheet').classList.remove('open'));
 document.querySelectorAll('.sheet').forEach(s=>s.addEventListener('click',e=>{if(e.target===s)s.classList.remove('open')}));
 
 /* ---------- boot ---------- */
-if(!prof||!cfg.key){$('key').value=cfg.key;drawOnb();show('vOnb')}
+if(!prof||(!cfg.key&&!cfg.groq)){$('key').value=cfg.key;$('gkey').value=cfg.groq;drawOnb();show('vOnb')}
 else if(prof.level==null||!prof.plan){
   if(prof.level!=null&&S.mode==='placement'){show('vTalk');render();retryPending='finish';setMic('idle','Төлөвлөгөө гаргахын тулд микрофон дээр дарна уу')}
   else{S.mode='placement';startTalk()}
