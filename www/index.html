@@ -73,6 +73,9 @@ label{display:block;font-weight:700;font-size:15px;margin:18px 0 8px}
 .mi{border-bottom:1px solid var(--line);padding:10px 0;font-size:15px}
 .mi s{color:var(--pen)}.mi .c{color:var(--ok);font-weight:700}
 .mi ul{margin:4px 0 0;padding-left:18px;color:var(--mute)}
+.um{margin:10px 0}.um .row{font-size:14px}.um b{font-size:13px;color:var(--mute);font-weight:600}
+.ub{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:5px 0 3px}.ub i{display:block;height:100%}
+.uf{font-size:12.5px;color:var(--mute);margin:0}.ut{font-weight:800;margin:14px 0 2px}.un{font-size:13px;margin:8px 0 0;color:var(--sky)}
 .ghost{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font-weight:700;margin-top:10px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -135,6 +138,7 @@ label{display:block;font-weight:700;font-size:15px;margin:18px 0 8px}
 <div class="sheet" id="sSheet" role="dialog" aria-modal="true">
   <div class="panel">
     <div class="row"><h2>Тохиргоо</h2><button class="ib" data-close>Хаах</button></div>
+    <div id="usage"></div>
     <label for="gkey2">Groq API түлхүүр (үндсэн)</label>
     <div class="keyrow"><input class="field" id="gkey2" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="gsk_…"><button class="ib" id="geye2" type="button">Харах</button></div>
     <label for="key2">Gemini API түлхүүр (монгол хэл)</label>
@@ -181,20 +185,47 @@ function show(v){['vOnb','vTalk','vPlan'].forEach(x=>$(x).hidden=x!==v)}
 const HTTP=plug('CapacitorHttp');
 const GROQ_MODELS=['openai/gpt-oss-120b','qwen/qwen3.8-27b','openai/gpt-oss-20b'];
 const GEM_MODELS=['gemini-flash-latest','gemini-flash-lite-latest','gemini-2.5-flash','gemini-2.5-flash-lite'];
-async function post(url,headers,body,ms){
+const withTimeout=(pr,ms)=>Promise.race([pr,new Promise((_,j)=>setTimeout(()=>j(Object.assign(new Error('timeout'),{status:'timeout'})),ms))]);
+let nativeOff=false;
+async function nativePost(url,headers,body,ms){
+  const r=await withTimeout(HTTP.request({url,method:'POST',headers:Object.assign({'Content-Type':'application/json'},headers),data:body,connectTimeout:ms,readTimeout:ms}),ms+2000);
+  let d=r.data;if(typeof d==='string'){try{d=JSON.parse(d)}catch(x){d={}}}
+  const h={};Object.keys(r.headers||{}).forEach(k=>h[k.toLowerCase()]=r.headers[k]);
+  return {status:r.status,data:d||{},headers:h};
+}
+async function post(url,headers,body,ms,wantHeaders){
+  if(wantHeaders&&HTTP&&!nativeOff){  // native request: lets us read Groq's rate-limit headers
+    try{return await nativePost(url,headers,body,ms)}catch(e){nativeOff=true}  // if it misbehaves, use plain fetch from now on
+  }
   const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),ms);
   try{
     const r=await fetch(url,{method:'POST',signal:ctl.signal,headers:Object.assign({'Content-Type':'application/json'},headers),body:JSON.stringify(body)});
-    return {status:r.status,data:await r.json().catch(()=>({}))};
+    const h={};r.headers.forEach((v,k)=>h[k.toLowerCase()]=v);
+    return {status:r.status,data:await r.json().catch(()=>({})),headers:h};
   }catch(e){
     if(e.name==='AbortError')throw Object.assign(new Error('timeout'),{status:'timeout'});
     if(!HTTP)throw Object.assign(new Error(e.message||'network'),{status:'net'});
-    try{
-      const r=await HTTP.request({url,method:'POST',headers:Object.assign({'Content-Type':'application/json'},headers),data:body,connectTimeout:ms,readTimeout:ms});
-      let d=r.data;if(typeof d==='string'){try{d=JSON.parse(d)}catch(x){d={}}}
-      return {status:r.status,data:d||{}};
-    }catch(e2){throw Object.assign(new Error(e2.message||'network'),{status:'net'})}
+    try{return await nativePost(url,headers,body,ms)}
+    catch(e2){throw Object.assign(new Error(e2.message||'network'),{status:e2.status==='timeout'?'timeout':'net'})}
   }finally{clearTimeout(to)}
+}
+
+/* ---------- usage tracking ---------- */
+const PT='America/Los_Angeles';
+const ptDay=()=>new Intl.DateTimeFormat('en-CA',{timeZone:PT,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+let usage=store.get('tb2_usage',{day:'',m:{}});
+let groqRL=store.get('tb2_rl',{});
+function track(prov,m,tokens,ok){
+  if(usage.day!==ptDay())usage={day:ptDay(),m:{}};
+  const k=prov+'|'+m,u=usage.m[k]||(usage.m[k]={req:0,tok:0,fail:0});
+  u.req++;u.tok+=tokens||0;if(!ok)u.fail++;
+  store.set('tb2_usage',usage);
+}
+function rlFrom(m,h){
+  if(!h||h['x-ratelimit-limit-requests']==null)return;
+  groqRL[m]={lr:+h['x-ratelimit-limit-requests'],rr:+h['x-ratelimit-remaining-requests'],tr:h['x-ratelimit-reset-requests'],
+    lt:+h['x-ratelimit-limit-tokens'],rt:+h['x-ratelimit-remaining-tokens'],tt:h['x-ratelimit-reset-tokens'],at:Date.now()};
+  store.set('tb2_rl',groqRL);
 }
 function parseJSON(t){
   t=String(t||'').replace(/<think>[\s\S]*?<\/think>/g,'').replace(/^\s*```(json)?/,'').replace(/```\s*$/,'').trim();
@@ -207,7 +238,9 @@ const httpErr=(d,st)=>Object.assign(new Error((d&&d.error&&(d.error.message||d.e
 async function groqCall(m,prompt,lean){
   const body={model:m,messages:[{role:'system',content:'You reply with one valid JSON object only.'},{role:'user',content:prompt}],temperature:0.7,max_completion_tokens:1200};
   if(!lean){body.response_format={type:'json_object'};if(m.startsWith('openai/gpt-oss'))body.reasoning_effort='low';else body.reasoning_format='hidden'}
-  const {status,data}=await post('https://api.groq.com/openai/v1/chat/completions',{Authorization:'Bearer '+cfg.groq},body,20000);
+  const {status,data,headers}=await post('https://api.groq.com/openai/v1/chat/completions',{Authorization:'Bearer '+cfg.groq},body,20000,true);
+  rlFrom(m,headers);
+  track('Groq',m,(data.usage&&data.usage.total_tokens)||0,status===200);
   if(status!==200)throw httpErr(data,status);
   return parseJSON((((data.choices||[])[0]||{}).message||{}).content);
 }
@@ -215,6 +248,7 @@ async function gemCall(m,prompt,lean){
   const gc={responseMimeType:'application/json',temperature:0.8};
   if(!lean)gc.thinkingConfig={thinkingBudget:0};
   const {status,data}=await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(cfg.key)}`,{},{contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:gc},30000);
+  track('Gemini',m,(data.usageMetadata&&data.usageMetadata.totalTokenCount)||0,status===200);
   if(status!==200)throw httpErr(data,status);
   const parts=(((data.candidates||[])[0]||{}).content||{}).parts||[];
   return parseJSON(parts.filter(p=>!p.thought).map(p=>p.text||'').join(''));
@@ -523,6 +557,64 @@ function startTalk(){
   if(!S.msgs.some(m=>m.role==='ai')&&!busy)buddyTurn(true);
 }
 
+/* ---------- usage view ---------- */
+const GROQ_TPD={'openai/gpt-oss-120b':200000,'openai/gpt-oss-20b':200000,'qwen/qwen3.8-27b':200000};
+function dur(x){ // "2m59.5s" / "7.66s" / "1h2m" / "120ms" → seconds
+  if(x==null)return null;const t=String(x);let sec=0,ok=false;
+  t.replace(/([\d.]+)(ms|h|m|s)/g,(_,n,u)=>{ok=true;sec+=+n*({ms:.001,h:3600,m:60,s:1}[u])});
+  return ok?sec:(isFinite(+t)?+t:null);
+}
+function human(sec){if(sec==null)return '';sec=Math.max(0,Math.round(sec));const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;
+  return h?`${h}ц ${m}мин`:m?`${m}мин ${s}с`:`${s}с`}
+const fmt=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':String(n);
+function meter(label,used,limit,foot){
+  const pct=limit?Math.min(100,Math.round(used/limit*100)):0;
+  const col=pct>=90?'var(--pen)':pct>=70?'#d99a1e':'var(--ok)';
+  return `<div class="um"><div class="row"><span>${label}</span><b>${pct}% ашигласан</b></div>
+  <div class="ub"><i style="width:${pct}%;background:${col}"></i></div>
+  <div class="uf">${fmt(used)} / ${fmt(limit)}${foot?' · '+foot:''}</div></div>`;
+}
+function ptReset(){
+  const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:PT,hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
+  const left=86400-((+p.hour%24)*3600+(+p.minute)*60+(+p.second));
+  const d=new Date(Date.now()+left*1000);
+  return {left,at:String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+}
+function drawUsage(){
+  if(usage.day!==ptDay())usage={day:ptDay(),m:{}};
+  const r=ptReset();
+  const day=k=>Object.entries(usage.m).filter(([n])=>n.startsWith(k+'|'));
+  let h=`<div class="card" style="margin:14px 0 4px"><div class="row"><b>📊 Хэрэглээ</b><button class="ib" id="uRefresh" style="height:34px;min-width:0">↻</button></div>`;
+  // Groq
+  h+=`<p class="ut">Groq (яриа)</p>`;
+  const gm=GROQ_MODELS.filter(m=>groqRL[m]||usage.m['Groq|'+m]);
+  if(!cfg.groq)h+=`<p class="uf">Түлхүүр оруулаагүй.</p>`;
+  else if(!gm.length)h+=`<p class="uf">Одоохондоо хэрэглээ алга. Нэг удаа ярихад мэдээлэл гарна.</p>`;
+  gm.forEach(m=>{
+    const rl=groqRL[m],u=usage.m['Groq|'+m]||{req:0,tok:0};
+    const ago=rl?(Date.now()-rl.at)/1000:0;
+    h+=`<p class="un">${esc(m)}</p>`;
+    if(rl&&rl.lr){
+      const left=dur(rl.tr),stale=left!=null&&ago>left;
+      h+=meter('Өдрийн хүсэлт',stale?0:rl.lr-rl.rr,rl.lr,stale?'бүрэн сэргэсэн':(left?'бүрэн сэргэх: '+human(left-ago):''));
+    }
+    if(rl&&rl.lt){
+      const left=dur(rl.tt),stale=left!=null&&ago>left;
+      h+=meter('Минутын токен',stale?0:rl.lt-rl.rt,rl.lt,stale?'сэргэсэн':(left?'сэргэх: '+human(left-ago):''));
+    }
+    if(GROQ_TPD[m])h+=meter('Өнөөдрийн токен (апп тоолсон)',u.tok,GROQ_TPD[m],`${u.req} хүсэлт · ${r.at}-д шинэчлэгдэнэ`);
+  });
+  // Gemini
+  h+=`<p class="ut">Google Gemini (монгол хэл)</p>`;
+  const gd=day('Gemini');
+  if(!cfg.key)h+=`<p class="uf">Түлхүүр оруулаагүй.</p>`;
+  else if(!gd.length)h+=`<p class="uf">Өнөөдөр хэрэглээгүй байна.</p>`;
+  gd.forEach(([k,u])=>{h+=`<div class="um"><div class="row"><span>${esc(k.split('|')[1])}</span><b>${u.req} хүсэлт</b></div><div class="uf">${fmt(u.tok)} токен${u.fail?` · ${u.fail} амжилтгүй`:''}</div></div>`});
+  if(cfg.key)h+=`<p class="uf">Gemini үлдэгдлээ буцааж мэдээлдэггүй тул апп өөрөө тоолж байна. Өдрийн хязгаарыг aistudio.google.com дээрээс харна. ${r.at}-д (${human(r.left)}-ийн дараа) шинэчлэгдэнэ.</p>`;
+  h+=`</div>`;
+  $('usage').innerHTML=h;
+}
+
 /* ---------- misc UI ---------- */
 $('chat').addEventListener('click',e=>{const s=e.target.closest('[data-say]'),m=e.target.closest('[data-mn]');
   if(s&&!busy&&!listening){stopSpeaking();speak([S.msgs[+s.dataset.say].text])}
@@ -535,7 +627,8 @@ function openM(){
 $('mlist').onclick=e=>{const c=e.target.closest('[data-sayc]');if(c){stopSpeaking();speak([mistakes[+c.dataset.sayc].c])}};
 $('mistBtn').onclick=openM;
 $('clearM').onclick=()=>{mistakes=[];save();openM();header()};
-$('setBtn').onclick=()=>{$('key2').value=cfg.key;$('gkey2').value=cfg.groq;['key2','gkey2'].forEach(x=>$(x).type='password');$('eye2').textContent=$('geye2').textContent='Харах';$('rate').value=cfg.rate;$('speakFix').value=cfg.speakFix;$('lastAi').textContent=lastAi;$('lastMn').textContent=lastMn;$('sSheet').classList.add('open')};
+$('setBtn').onclick=()=>{$('key2').value=cfg.key;$('gkey2').value=cfg.groq;['key2','gkey2'].forEach(x=>$(x).type='password');$('eye2').textContent=$('geye2').textContent='Харах';$('rate').value=cfg.rate;$('speakFix').value=cfg.speakFix;$('lastAi').textContent=lastAi;$('lastMn').textContent=lastMn;drawUsage();$('sSheet').classList.add('open')};
+$('usage').addEventListener('click',e=>{if(e.target.closest('#uRefresh'))drawUsage()});
 $('saveSet').onclick=()=>{cfg.key=$('key2').value.trim();cfg.groq=$('gkey2').value.trim();cfg.rate=$('rate').value;cfg.speakFix=$('speakFix').value;save();$('sSheet').classList.remove('open');if(retryPending)setMic('idle','Дахин оролдох бол микрофон дээр дарна уу')};
 $('redo').onclick=()=>{if(busy)return;$('sSheet').classList.remove('open');stopSpeaking();if(prof&&prof.level!=null){draft={self:prof.level,target:Math.max(prof.target,prof.level+1),months:prof.months}}$('key').value=cfg.key;$('gkey').value=cfg.groq;drawOnb();show('vOnb')};
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('.sheet').classList.remove('open'));
