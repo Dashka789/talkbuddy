@@ -400,32 +400,36 @@ function setMic(state,msg){
   const m=$('mic');m.classList.toggle('on',state==='on');m.classList.toggle('wait',state==='wait');
   $('status').textContent=msg||(state==='on'?'Сонсож байна… Ярьж дуусаад дахин дарна уу':state==='wait'?'Buddy бодож байна…':'Дарж яриарай');
 }
-let listening=false,want=false,acc='',cur='',restarting=false,deliverTimer=null;
+let listening=false,want=false,chunks=[],sess='',commitTimer=null,restartTimer=null,finishing=false;
+function commit(){clearTimeout(commitTimer);commitTimer=null;const t=sess.trim();sess='';if(t&&chunks[chunks.length-1]!==t)chunks.push(t)}
 if(SR){
-  SR.addListener('partialResults',d=>{if(d&&d.matches&&d.matches[0]!=null)cur=d.matches[0]});
+  SR.addListener('partialResults',d=>{if(d&&d.matches&&d.matches[0]!=null&&(listening||finishing))sess=String(d.matches[0])});
   SR.addListener('listeningState',d=>{
-    if(d.status!=='stopped')return;
-    if(cur){acc+=(acc?' ':'')+cur;cur=''}
-    if(want){if(!restarting){restarting=true;setTimeout(()=>{restarting=false;if(want)srStart()},150)}}
-    else if(listening){listening=false;deliver()}
+    if(d.status!=='stopped'||!want)return;
+    // recogniser paused after silence: wait for its final words, then keep listening
+    clearTimeout(commitTimer);commitTimer=setTimeout(()=>{commit();if(want)srStart()},700);
   });
 }
-async function srStart(){
-  try{await SR.start({language:'en-US',maxResults:1,partialResults:true,popup:false})}
-  catch(e){if(want&&!restarting){restarting=true;setTimeout(()=>{restarting=false;if(want)srStart()},300)}}
+function srStart(){
+  clearTimeout(restartTimer);
+  SR.start({language:'en-US',maxResults:1,partialResults:true,popup:false}).catch(()=>{
+    // no speech / busy → try again while the user still wants to talk
+    if(want){clearTimeout(restartTimer);restartTimer=setTimeout(()=>{if(want){commit();srStart()}},400)}
+  });
 }
 function deliver(){
-  clearTimeout(deliverTimer);
-  const text=(acc+(cur?' '+cur:'')).trim();acc='';cur='';
+  finishing=false;commit();
+  const text=chunks.join(' ').replace(/\s+/g,' ').trim();chunks=[];
   if(!text){setMic('idle','Сонсогдсонгүй. Дахин дарж яриарай.');return}
   userSaid(text);
 }
 async function micPress(){
-  if(busy)return;
+  if(busy||finishing)return;
   if(listening){
-    want=false;setMic('wait','Боловсруулж байна…');
-    try{await SR.stop()}catch(e){}
-    deliverTimer=setTimeout(()=>{if(listening){listening=false;deliver()}},1500);
+    want=false;listening=false;finishing=true;clearTimeout(restartTimer);clearTimeout(commitTimer);
+    setMic('wait','Боловсруулж байна…');
+    try{SR.stop().catch(()=>{})}catch(e){}   // plugin never resolves stop(): don't wait on it
+    setTimeout(deliver,1200);                 // give the recogniser a moment for its final words
     return;
   }
   stopSpeaking();
@@ -440,7 +444,7 @@ async function micPress(){
     let p=await SR.checkPermissions();
     if(p.speechRecognition!=='granted')p=await SR.requestPermissions();
     if(p.speechRecognition!=='granted'){setMic('idle','Микрофоны зөвшөөрөл хэрэгтэй: Тохиргоо → Апп → Talk Buddy');return}
-    acc='';cur='';want=true;listening=true;setMic('on');srStart();
+    chunks=[];sess='';want=true;listening=true;setMic('on');srStart();
   }catch(e){listening=false;want=false;setMic('idle','Микрофон: '+(e.message||e))}
 }
 $('mic').onclick=micPress;
