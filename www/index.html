@@ -86,9 +86,9 @@ label{display:block;font-weight:700;font-size:15px;margin:18px 0 8px}
     <label for="gkey">1. Groq API түлхүүр (үндсэн, хурдан)</label>
     <div class="keyrow"><input class="field" id="gkey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="gsk_…"><button class="ib" id="geye" type="button">Харах</button></div>
     <ol class="steps"><li>console.groq.com руу ороод Google-ээр нэвтэр</li><li>API Keys → "Create API Key" дар</li><li>gsk_… түлхүүрийг хуулж энд тавь</li></ol>
-    <label for="key">Gemini API түлхүүр (нөөц, заавал биш)</label>
+    <label for="key">Gemini API түлхүүр (монгол орчуулга, тайлбар)</label>
     <div class="keyrow"><input class="field" id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza…"><button class="ib" id="eye" type="button">Харах</button></div>
-    <p class="steps" style="padding:0">Groq хязгаарт хүрэх эсвэл ажиллахгүй үед Gemini руу автоматаар шилжинэ. aistudio.google.com/apikey</p>
+    <p class="steps" style="padding:0">Орчуулга, алдааны тайлбар, түвшний дүгнэлт, төлөвлөгөөг Gemini хийнэ. Groq ажиллахгүй үед нөөц болно. aistudio.google.com/apikey</p>
     <label>2. Таны англи хэлний одоогийн түвшин (өөрийн бодлоор)</label>
     <div class="lv" id="selfLv"></div>
     <p class="desc" id="selfDesc"></p>
@@ -137,13 +137,13 @@ label{display:block;font-weight:700;font-size:15px;margin:18px 0 8px}
     <div class="row"><h2>Тохиргоо</h2><button class="ib" data-close>Хаах</button></div>
     <label for="gkey2">Groq API түлхүүр (үндсэн)</label>
     <div class="keyrow"><input class="field" id="gkey2" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="gsk_…"><button class="ib" id="geye2" type="button">Харах</button></div>
-    <label for="key2">Gemini API түлхүүр (нөөц)</label>
+    <label for="key2">Gemini API түлхүүр (монгол хэл)</label>
     <div class="keyrow"><input class="field" id="key2" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="ib" id="eye2" type="button">Харах</button></div>
     <label for="rate">Buddy-гийн ярих хурд</label>
     <select id="rate"><option value="0.75">Удаан</option><option value="0.95">Хэвийн</option><option value="1.15">Хурдан</option></select>
     <label for="speakFix">Алдааг чангаар хэлж засах</label>
     <select id="speakFix"><option value="1">Тийм</option><option value="0">Үгүй (зөвхөн дэлгэц дээр)</option></select>
-    <p class="note" style="text-align:left;margin-top:14px">Сүүлд хариулсан AI: <b id="lastAi">—</b></p>
+    <p class="note" style="text-align:left;margin-top:14px">Яриа: <b id="lastAi">—</b><br>Монгол хэл: <b id="lastMn">—</b></p>
     <button class="primary" id="saveSet">Хадгалах</button>
     <button class="ghost" id="redo">Түвшин, төлөвлөгөөг дахин гаргах</button>
   </div>
@@ -219,11 +219,12 @@ async function gemCall(m,prompt,lean){
   const parts=(((data.candidates||[])[0]||{}).content||{}).parts||[];
   return parseJSON(parts.filter(p=>!p.thought).map(p=>p.text||'').join(''));
 }
-let lastAi='—';const cool={};
-async function ai(prompt){
-  const prov=[];
+let lastAi='—',lastMn='—';const cool={};
+async function ai(prompt,prefer){
+  let prov=[];
   if(cfg.groq)prov.push(['Groq',groqCall,GROQ_MODELS]);
   if(cfg.key)prov.push(['Gemini',gemCall,GEM_MODELS]);
+  if(prefer==='gemini')prov.reverse();
   if(!prov.length)throw Object.assign(new Error('no key'),{status:'nokey'});
   let lastErr,keyErr;
   for(let round=0;round<2;round++){
@@ -232,7 +233,7 @@ async function ai(prompt){
       for(const m of models){
         if(round===0&&cool[m]>Date.now())continue;
         for(const lean of [false,true]){
-          try{const out=await call(m,prompt,lean);lastAi=name+' · '+m;return out}
+          try{const out=await call(m,prompt,lean);if(prefer==='gemini')lastMn=name+' · '+m;else lastAi=name+' · '+m;return out}
           catch(e){
             lastErr=e;
             if(e.status===429)cool[m]=Date.now()+60000;
@@ -295,10 +296,10 @@ function render(){
   $('chat').innerHTML=S.msgs.map((m,i)=>{
     if(m.role==='me'){
       let f='';
-      if(m.corr)f=m.corr.ok?`<span class="good">✓ Зөв хэллээ</span>`:`<div class="fix"><b>Ингэж хэлбэл зөв:</b> ${esc(m.corr.corrected)}${m.corr.notes&&m.corr.notes.length?`<ul>${m.corr.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}</div>`;
+      if(m.corr)f=m.corr.ok?`<span class="good">✓ Зөв хэллээ</span>`:`<div class="fix"><b>Ингэж хэлбэл зөв:</b> ${esc(m.corr.corrected)}${m.corr.notes&&m.corr.notes.length?`<ul>${m.corr.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:m.corr.mnWait?'<div class="mn" style="padding:4px 0 0">Монгол тайлбар ачаалж байна…</div>':''}</div>`;
       return `<div class="me"><span class="pill">🎤 Таны хариулт</span>${f}</div>`}
     if(m.role==='sys')return `<p class="note${m.bad?' bad':''}">${esc(m.text)}</p>`;
-    return `<div class="ai"><div class="bub">${esc(m.text)}</div>${m.showMn&&m.mn?`<div class="mn">${esc(m.mn)}</div>`:''}<div class="tools"><button data-say="${i}">🔊 Дахин сонсох</button>${m.mn?`<button data-mn="${i}">${m.showMn?'Орчуулга нуух':'Орчуулга'}</button>`:''}</div></div>`;
+    return `<div class="ai"><div class="bub">${esc(m.text)}</div>${m.showMn?`<div class="mn">${m.mnWait&&!m.mn?'Орчуулж байна…':esc(m.mn)}</div>`:''}<div class="tools"><button data-say="${i}">🔊 Дахин сонсох</button><button data-mn="${i}">${m.showMn&&m.mn?'Орчуулга нуух':'Орчуулга'}</button></div></div>`;
   }).join('')+(busy?'<p class="note">Buddy бодож байна…</p>':'');
   const sc=$('chatScroll');sc.scrollTop=sc.scrollHeight;header();
 }
@@ -312,7 +313,7 @@ This is question ${n+1} of ${PLACEMENT_Q}. ${n===0?'Greet briefly, say this is a
 Adapt difficulty: if their answers are strong, move to harder questions (opinions, hypotheticals, abstract topics); if weak, keep it simple. One question only. Max 2 short sentences. Use spoken English.
 Conversation so far:
 ${transcript()||'(none)'}
-Return ONLY JSON: {"reply":string,"reply_mn":string}  (reply_mn = Mongolian translation)`;
+Return ONLY JSON: {"reply":string}`;
 }
 function assessPrompt(){
   return `You are an expert CEFR speaking assessor. Below is a short spoken placement chat. The learner's words came from speech recognition, so ignore punctuation, capitalisation and obvious mis-hearings. Judge range of vocabulary, grammar accuracy and complexity, and how well they develop answers (length, coherence).
@@ -333,49 +334,75 @@ function chatPrompt(isStart){
   return `You are "Mia", a warm, curious English conversation buddy for a Mongolian learner. Learner level ${lv}, aiming for ${LV[prof.target]}. ${m?`This month's focus: ${m.focus_mn}. Grammar to practise: ${(m.grammar_mn||[]).join('; ')}.`:''}
 Today's topic: ${S.topic}.
 Speak like a friend in natural spoken English pitched at ${lv} (slightly above it to stretch them). Max 3 short sentences. React to what they said, share a little about yourself sometimes, then ask ONE open question that invites a longer answer and, when natural, makes them use this month's grammar. Never lecture inside the reply.
-${isStart?'Start the conversation now: a short friendly greeting and an opening question about today\'s topic.':`Check the learner's LAST message. It came from speech recognition: ignore punctuation, capitalisation and obvious mis-hearings. ${strict} If it is fine, ok=true. Otherwise give the most natural corrected version of what they meant and 1-3 very short explanations in Mongolian (Cyrillic).
+${isStart?'Start the conversation now: a short friendly greeting and an opening question about today\'s topic.':`Check the learner's LAST message. It came from speech recognition: ignore punctuation, capitalisation and obvious mis-hearings. ${strict} If it is fine, ok=true. Otherwise give the most natural corrected version of what they meant and 1-3 very short reasons in simple English (e.g. "past tense: go → went").
 Learner's LAST message: """${last?last.text:''}"""`}
 Conversation so far:
 ${transcript()||'(none)'}
-Return ONLY JSON: {"correction":${isStart?'null':'{"ok":boolean,"corrected":string,"notes":[string]}'},"reply":string,"reply_mn":string}  (reply_mn = Mongolian translation of reply)`;
+Return ONLY JSON: {"correction":${isStart?'null':'{"ok":boolean,"corrected":string,"why":[string]}'},"reply":string}`;
 }
 
 async function buddyTurn(isStart){
   if(busy)return;busy=true;setMic('wait');render();
-  let lines=[];
+  let lines=[],fixMe=null,fixMist=null,aiMsg=null;
   try{
     if(S.mode==='placement'){
       const r=await ai(placementPrompt());
-      S.msgs.push({role:'ai',text:String(r.reply||''),mn:String(r.reply_mn||'')});lines=[r.reply];
+      S.msgs.push({role:'ai',text:String(r.reply||'')});lines=[r.reply];
     }else{
       const r=await ai(chatPrompt(isStart));
       if(!isStart&&r.correction){
         const me=[...S.msgs].reverse().find(x=>x.role==='me');
-        me.corr={ok:!!r.correction.ok,corrected:String(r.correction.corrected||''),notes:Array.isArray(r.correction.notes)?r.correction.notes.map(String):[]};
+        const why=Array.isArray(r.correction.why)?r.correction.why.map(String):[];
+        me.corr={ok:!!r.correction.ok,corrected:String(r.correction.corrected||''),why,notes:[],mnWait:true};
         if(!me.corr.ok&&me.corr.corrected){
-          mistakes.unshift({o:me.text,c:me.corr.corrected,n:me.corr.notes,d:today()});mistakes=mistakes.slice(0,500);
+          fixMe=me;fixMist={o:me.text,c:me.corr.corrected,n:why,d:today()};
+          mistakes.unshift(fixMist);mistakes=mistakes.slice(0,500);
           if(cfg.speakFix==='1')lines.push('A better way to say it: '+me.corr.corrected);
         }
       }
-      S.msgs.push({role:'ai',text:String(r.reply||''),mn:String(r.reply_mn||'')});lines.push(r.reply);
+      aiMsg={role:'ai',text:String(r.reply||'')};S.msgs.push(aiMsg);lines.push(r.reply);
     }
   }catch(e){busy=false;retryPending=isStart?'start':'turn';note(errText(e),1);setMic('idle','Дахин оролдох бол микрофон дээр дарна уу');return}
   busy=false;save();render();setMic('idle');
   speak(lines);
+  if(aiMsg)mongolian(aiMsg,fixMe,fixMist);
+}
+
+/* Mongolian parts → Google Gemini (in the background, never blocks the talk) */
+async function mongolian(aiMsg,me,mist){
+  const fix=!!(me&&me.corr&&!me.corr.ok);
+  const prompt=`Translate and explain for a Mongolian learner of English. Write natural Mongolian (Cyrillic).
+1) reply_mn: translate into Mongolian: "${aiMsg.text}"
+${fix?`2) notes_mn: the learner said "${me.text}", the correct way is "${me.corr.corrected}". Reasons (English): ${me.corr.why.join(' | ')}. Write 1-3 very short explanations in Mongolian, keeping the English words in quotes (e.g. "go" биш "went" — өнгөрсөн цаг).`:''}
+Return ONLY JSON: {"reply_mn":string${fix?',"notes_mn":[string]':''}}`;
+  try{
+    const r=await ai(prompt,'gemini');
+    aiMsg.mn=String(r.reply_mn||'');
+    if(fix){const n=Array.isArray(r.notes_mn)&&r.notes_mn.length?r.notes_mn.map(String):me.corr.why;me.corr.notes=n;if(mist)mist.n=n}
+  }catch(e){if(fix)me.corr.notes=me.corr.why}
+  if(me&&me.corr)me.corr.mnWait=false;
+  save();if(!busy)render();
+}
+async function translateMsg(i){
+  const x=S.msgs[i];if(!x||x.mnWait)return;
+  x.mnWait=true;x.showMn=true;render();
+  try{const r=await ai(`Translate into natural Mongolian (Cyrillic): "${x.text}"\nReturn ONLY JSON: {"mn":string}`,'gemini');x.mn=String(r.mn||'')}
+  catch(e){x.mn='(Орчуулга авч чадсангүй. Дахин дарна уу.)';x.mnFail=1}
+  x.mnWait=false;save();render();
 }
 
 async function finishPlacement(){
   busy=true;setMic('wait','Түвшинг тооцоолж байна…');note('Таны түвшинг тооцоолж, төлөвлөгөө гаргаж байна…');
   try{
     if(prof.testLevel==null){
-      const a=await ai(assessPrompt());
+      const a=await ai(assessPrompt(),'gemini');
       let t=LV.indexOf(String(a.level||'').toUpperCase());if(t<0)t=prof.self;
       const avg=(prof.self+t)/2;
       prof.testLevel=t;prof.level=Number.isInteger(avg)?avg:(t>prof.self?Math.ceil(avg):Math.floor(avg));
       if(prof.target<=prof.level)prof.target=Math.min(5,prof.level+1);
       prof.assess=a;save();
     }
-    const p=await ai(planPrompt());
+    const p=await ai(planPrompt(),'gemini');
     if(!p||!Array.isArray(p.months)||!p.months.length)throw new Error('төлөвлөгөө буруу ирлээ');
     prof.plan=p;prof.planStart=Date.now();busy=false;save();
     showPlan(true);
@@ -499,7 +526,7 @@ function startTalk(){
 /* ---------- misc UI ---------- */
 $('chat').addEventListener('click',e=>{const s=e.target.closest('[data-say]'),m=e.target.closest('[data-mn]');
   if(s&&!busy&&!listening){stopSpeaking();speak([S.msgs[+s.dataset.say].text])}
-  if(m){const x=S.msgs[+m.dataset.mn];x.showMn=!x.showMn;save();render()}});
+  if(m){const i=+m.dataset.mn,x=S.msgs[i];if(x.mn&&!x.mnFail){x.showMn=!x.showMn;save();render()}else{x.mnFail=0;x.mn='';translateMsg(i)}}});
 $('newBtn').onclick=()=>{if(busy||listening)return;stopSpeaking();S={mode:'chat',msgs:[],topic:pickTopic()};save();render();buddyTurn(true)};
 $('planBtn').onclick=()=>{if(listening)return;stopSpeaking();showPlan(false)};
 function openM(){
@@ -508,7 +535,7 @@ function openM(){
 $('mlist').onclick=e=>{const c=e.target.closest('[data-sayc]');if(c){stopSpeaking();speak([mistakes[+c.dataset.sayc].c])}};
 $('mistBtn').onclick=openM;
 $('clearM').onclick=()=>{mistakes=[];save();openM();header()};
-$('setBtn').onclick=()=>{$('key2').value=cfg.key;$('gkey2').value=cfg.groq;['key2','gkey2'].forEach(x=>$(x).type='password');$('eye2').textContent=$('geye2').textContent='Харах';$('rate').value=cfg.rate;$('speakFix').value=cfg.speakFix;$('lastAi').textContent=lastAi;$('sSheet').classList.add('open')};
+$('setBtn').onclick=()=>{$('key2').value=cfg.key;$('gkey2').value=cfg.groq;['key2','gkey2'].forEach(x=>$(x).type='password');$('eye2').textContent=$('geye2').textContent='Харах';$('rate').value=cfg.rate;$('speakFix').value=cfg.speakFix;$('lastAi').textContent=lastAi;$('lastMn').textContent=lastMn;$('sSheet').classList.add('open')};
 $('saveSet').onclick=()=>{cfg.key=$('key2').value.trim();cfg.groq=$('gkey2').value.trim();cfg.rate=$('rate').value;cfg.speakFix=$('speakFix').value;save();$('sSheet').classList.remove('open');if(retryPending)setMic('idle','Дахин оролдох бол микрофон дээр дарна уу')};
 $('redo').onclick=()=>{if(busy)return;$('sSheet').classList.remove('open');stopSpeaking();if(prof&&prof.level!=null){draft={self:prof.level,target:Math.max(prof.target,prof.level+1),months:prof.months}}$('key').value=cfg.key;$('gkey').value=cfg.groq;drawOnb();show('vOnb')};
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('.sheet').classList.remove('open'));
